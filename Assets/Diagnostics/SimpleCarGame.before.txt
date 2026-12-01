@@ -1,0 +1,93 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+[RequireComponent(typeof(Rigidbody))]
+public class SimpleCarGame : MonoBehaviour
+{
+    public Transform followCamera;
+    public Transform[] checkpoints;
+    public float acceleration = 12f;
+    public float maxSpeed = 22f;
+    public float steering = 95f;
+    Rigidbody body;
+    Vector3 spawn;
+    Quaternion spawnRotation;
+    float throttle, turn;
+    bool brake;
+    int nextCheckpoint, laps;
+    float lapTime, bestTime;
+    GUIStyle heading, label;
+
+    void Awake()
+    {
+        body = GetComponent<Rigidbody>();
+        spawn = transform.position;
+        spawnRotation = transform.rotation;
+    }
+    void Update()
+    {
+        var k = Keyboard.current;
+        throttle = k == null ? 0 : ((k.wKey.isPressed || k.upArrowKey.isPressed) ? 1 : 0) - ((k.sKey.isPressed || k.downArrowKey.isPressed) ? 1 : 0);
+        turn = k == null ? 0 : ((k.dKey.isPressed || k.rightArrowKey.isPressed) ? 1 : 0) - ((k.aKey.isPressed || k.leftArrowKey.isPressed) ? 1 : 0);
+        brake = k != null && k.spaceKey.isPressed;
+        if ((k != null && k.rKey.wasPressedThisFrame) || transform.position.y < -5) ResetCar();
+        lapTime += Time.deltaTime;
+        if (checkpoints != null && checkpoints.Length > 0 &&
+            Vector3.Distance(transform.position, checkpoints[nextCheckpoint].position) < 7f)
+        {
+            nextCheckpoint++;
+            if (nextCheckpoint == checkpoints.Length)
+            {
+                nextCheckpoint = 0;
+                laps++;
+                if (bestTime == 0 || lapTime < bestTime) bestTime = lapTime;
+                lapTime = 0;
+            }
+        }
+    }
+    void FixedUpdate()
+    {
+        float speed = Vector3.Dot(body.linearVelocity, transform.forward);
+        bool grounded = Physics.Raycast(transform.position, Vector3.down, 1.1f);
+        if (!grounded) return;
+        speed = Mathf.MoveTowards(speed, throttle * (throttle < 0 ? 8f : maxSpeed),
+            (brake ? 30f : throttle == 0 ? 5f : acceleration) * Time.fixedDeltaTime);
+        if (brake) speed = Mathf.MoveTowards(speed, 0, 35f * Time.fixedDeltaTime);
+        var velocity = transform.forward * speed;
+        velocity.y = body.linearVelocity.y;
+        body.linearVelocity = velocity;
+        body.MoveRotation(body.rotation * Quaternion.Euler(0, turn * steering * Mathf.Clamp01(Mathf.Abs(speed) / 5f) * Mathf.Sign(speed) * Time.fixedDeltaTime, 0));
+    }
+    void LateUpdate()
+    {
+        if (!followCamera) return;
+        Vector3 desired = transform.position - transform.forward * 8f + Vector3.up * 5f;
+        followCamera.position = Vector3.Lerp(followCamera.position, desired, 1f - Mathf.Exp(-7f * Time.deltaTime));
+        followCamera.LookAt(transform.position + transform.forward * 3f + Vector3.up);
+    }
+    public void ResetCar()
+    {
+        body.position = spawn;
+        body.rotation = spawnRotation;
+        body.linearVelocity = Vector3.zero;
+        body.angularVelocity = Vector3.zero;
+        nextCheckpoint = 0;
+        lapTime = 0;
+    }
+    void OnGUI()
+    {
+        if (heading == null)
+        {
+            heading = new GUIStyle(GUI.skin.label) { fontSize = 25, fontStyle = FontStyle.Bold };
+            heading.normal.textColor = Color.white;
+            label = new GUIStyle(GUI.skin.label) { fontSize = 17 };
+            label.normal.textColor = Color.white;
+        }
+        GUI.Box(new Rect(16, 16, 370, 174), "");
+        GUI.Label(new Rect(30, 25, 340, 34), "MINI CIRCUITO 3D", heading);
+        GUI.Label(new Rect(30, 64, 340, 28), "Velocidade: " + Mathf.RoundToInt(body.linearVelocity.magnitude * 3.6f) + " km/h   Voltas: " + laps, label);
+        GUI.Label(new Rect(30, 94, 340, 28), "Tempo: " + lapTime.ToString("0.0") + "s   Melhor: " + (bestTime > 0 ? bestTime.ToString("0.0") + "s" : "--"), label);
+        GUI.Label(new Rect(30, 124, 340, 28), "WASD / Setas: dirigir   Espaco: frear", label);
+        GUI.Label(new Rect(30, 152, 340, 28), "R: reiniciar   Passe pelos 4 portais", label);
+    }
+}
